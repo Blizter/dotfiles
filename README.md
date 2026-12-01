@@ -111,10 +111,24 @@ so a prompt or a terraform run never waits on the network. `sspec cache clear [N
 refresh inside that window. A cached alias must be the only entry in a `providers` list.
 
 Enabling it needs the `bws` CLI, which is **not in Homebrew** — install it from Bitwarden —
-then `secretspec config provider login bws_homelab_remote`. Note it is the *leaf* alias that
-owns the credential, not the cached wrapper. Each project's token is pinned to its own
-keychain item, so homelab and MSL can use different machine accounts, which they must if the
-projects live in different Bitwarden organizations.
+then store the machine-account token:
+
+```sh
+sspec config provider login bws_homelab_remote
+```
+
+Two things that are easy to get wrong here. Use **`sspec`, not bare `secretspec`**: `config`
+subcommands run "in a project" and find the manifest by walking up from the working
+directory, so outside a project repo they fail with *No secretspec.toml found* — `sspec`
+passes `--file`. And it is the **leaf** alias that owns the credential, not the cached
+wrapper.
+
+Never add the token to the keychain by hand; `login` writes it to the exact location
+resolution reads back from. A token belongs to a *machine account*, not a project — so if one
+machine account reaches both projects, store it once and point both aliases at the same
+keychain item. Each alias is pinned to its own item here (`bws-homelab-access-token`,
+`bws-msl-access-token`) so that separate accounts work, which is required if work and
+personal are different Bitwarden organizations.
 
 The Password Manager provider (`bw://`) is deliberately unused. Producers write to Secrets
 Manager, and on secretspec 0.21 the `bw` provider requires `BW_SESSION` exported into the
