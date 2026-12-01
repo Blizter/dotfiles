@@ -8,7 +8,20 @@ Zsh setup managed with [antidote](https://getantidote.github.io/) (plugins) and 
 2. Clone this repo
 3. Run `install.sh`
 
-`install.sh` installs Homebrew deps (see commented-out block at top — uncomment/edit as needed), fetches nvm/uv/kustomize/kubectx/kubens/AWS CLI v2, clones tpm (tmux plugin manager), then stows `dotfiles/dotfiles` into `$HOME`.
+`install.sh` is idempotent and re-runnable. It installs the Homebrew formulae and casks this
+setup uses, grouped by purpose so you can comment out a group, then clones tpm (the only
+thing with no Homebrew package), then stows the `dotfiles` package into `$HOME`. It derives
+the repo location from its own path, so the checkout can live anywhere.
+
+Everything that has a Homebrew package comes from Homebrew, with three deliberate exceptions:
+
+- **Python** — managed by `uv` (`uv python install`), not Homebrew. uv's interpreters live in
+  `~/.local/share/uv/python` and are reached through `~/.local/bin`.
+- **Terraform / OpenTofu** — provided by a per-project `nix-shell`. The `tf` alias and the
+  completions resolve to whichever of the two that shell provides, so nothing here pins a
+  version.
+- **nvm** — upstream does not support installing nvm through Homebrew. `node` comes from the
+  `node` formula; `.zshenv` still sources nvm from `$NVM_DIR` if you install it yourself.
 
 ## Layout
 
@@ -20,10 +33,177 @@ Zsh setup managed with [antidote](https://getantidote.github.io/) (plugins) and 
 - `dotfiles/.p10k.zsh` — Powerlevel10k prompt config
 - `dotfiles/.tmux.conf` — tmux config (uses tpm)
 - `dotfiles/.config/nvim` — Neovim config
+- `dotfiles/.config/secretspec/secretspec.toml` — secret *declarations* (no values; see [Secrets](#secrets))
+- `dotfiles/.config/opencode/` — OpenCode global config (see [OpenCode](#opencode))
 - `catppuccin-mocha.itermcolors` — iTerm2 color scheme
+- `~/.zshenv.local`, `~/.zshrc.local` — per-machine overrides, not in this repo (see
+  [Per-machine differences](#per-machine-differences))
+
+## Secrets
+
+Managed with [SecretSpec](https://secretspec.dev). `brew install secretspec`.
+
+### How it works
+
+Three things that used to be one thing are now separate:
+
+1. **Declaration** — *which* secrets exist, what each is for, which ones a given tool needs.
+   This lives in `dotfiles/.config/secretspec/secretspec.toml`, stowed to `$SECRETS_SPEC`
+   (`~/.config/secretspec/secretspec.toml`). It contains **no values**, so it is committed
+   to this repo like any other config.
+2. **Storage** — the values themselves, in the **macOS login keychain**, encrypted at rest
+   and guarded by the OS. Nothing on disk in this repo, no dotfile, no `.env`.
+3. **Delivery** — values are fetched *per command*, at the moment they are needed, and
+   handed only to the process that needs them.
+
+That third point is the real change. Previously every secret was exported into every shell,
+which meant every editor, every language server, every `npm install` and every AI agent
+launched from that terminal inherited every production token — and a stray `env` or crash
+dump could print them. Now a plain shell holds none of them:
+
+```console
+$ echo $PROXMOX_VE_API_TOKEN      # nothing: not in the environment
+
+$ with-secrets -s terraform tofu plan     # tofu gets exactly the terraform scope
+```
+
+A **scope** is a named subset of the manifest, so a tool is handed only its own credentials.
+`with-secrets -s <scope>` also *strips* every other declared secret from the child process,
+even one the parent shell happens to have exported. The defined scopes are `terraform`,
+`sops`, `bws` and `aws`; they are at the bottom of the manifest.
+
+Keychain entries are addressed as `secretspec/shared/{profile}/{key}` — deliberately without
+a project segment, so a project repo's own `secretspec.toml` can declare the same names with
+`providers = ["shared"]` and resolve these same entries instead of storing a second copy.
+
+### Day to day
+
+| Command | What it does |
+| --- | --- |
+| `sspec set FORGEJO_API_TOKEN` | store a value (hidden prompt, straight to the keychain) |
+| `sspec check` | what is declared vs. what is stored; no values printed |
+| `sspec check --explain` | how each secret resolved |
+| `sspec delete TAILSCALE_API_KEY` | forget a stored value |
+| `with-secrets -s terraform tofu plan` | run one command with one scope's secrets in its env |
+| `secrets-env -s sops` | load into *this* shell deliberately (prints names only) |
+| `migrate-secrets` | one-shot import of the old plaintext files into the keychain |
+
+`with-secrets` is the one to reach for. `secrets-env` is the escape hatch for when a tool has
+to be driven across several commands and really does need the values in the shell; it prints
+the names it loaded and nothing else.
+
+**Adding a secret:** declare it in the manifest (`sspec add NAME -d "what it is"`, or edit
+the file directly and add it to a scope), then `sspec set NAME`. Commit the manifest change —
+that is the whole point: the declaration travels, the value never does.
+
+**Rotating one:** `sspec set NAME` overwrites in place. No file to edit, nothing to grep for
+afterwards.
+
+To restore the old behaviour of every shell holding every token, set `SECRETS_AUTOLOAD=1`
+before `.zshrc` runs; `SECRETS_SCOPE` / `SECRETS_PROFILE` narrow what it loads. It costs a
+keychain read per shell and gives up the isolation above.
+
+### Things that will bite you otherwise
+
+- **Agents must say why.** `require_reason = "agents"` in the manifest means a session
+  SecretSpec detects as an AI coding agent has to pass `--reason "..."` (`-r` on
+  `with-secrets` / `secrets-env`) to touch a secret. Interactive use is unaffected. Access
+  is logged, values never, to `~/.local/state/secretspec/audit.log`.
+- **Keychain prompts after an upgrade.** macOS ties a keychain item to the signing identity
+  of the program that made it, and Homebrew builds are re-signed each release. The first
+  read after `brew upgrade secretspec` prompts for the login password — choose **Always
+  Allow**, not Allow, or it returns every run.
+
+Sharing with project repos: the manifest addresses the keychain as
+`secretspec/shared/{profile}/{key}`, without the project name. A project's own
+`secretspec.toml` can declare the same names with `providers = ["shared"]` and resolve the
+same entries instead of keeping a second copy.
+
+`add_secret` / `get_secret` / `rm_secret` remain as thin `security(1)` wrappers for keychain
+items that are not SecretSpec's (the Nix Store volume password, for instance).
+
+### Migrating off `~/.local/secrets`
+
+```sh
+migrate-secrets      # sources the legacy files in a subshell, imports declared names
+sspec check          # confirm every required secret resolves
+rm -P ~/.local/secrets/*   # -P overwrites before unlinking
+```
+
+`migrate-secrets` prints names and status, never values, and skips anything already stored,
+so it is safe to rerun. `load-secrets` nags on every shell start until the plaintext files
+are gone.
+
+## Per-machine differences
+
+Both Macs (personal and work) share the `macos` branch, so anything that differs between
+them belongs in a local override file rather than in a commit:
+
+- `~/.zshenv.local` — environment: `DOTFILES_DIR` if the checkout lives elsewhere,
+  `GCLOUD_SDK_HOME`, `AWS_SSO_SESSION`, extra `PATH` entries
+- `~/.zshrc.local` — interactive: aliases, keybindings, anything prompt-related
+
+Both are sourced last, are outside this repo, and are never committed, so the two machines
+can diverge without a merge conflict.
+
+Things already written to tolerate drift:
+
+- **gcloud** — the SDK lives in different places depending on whether it came from the
+  Homebrew cask or Google's own installer. `.zshenv` and `completions.zsh` try the known
+  locations in order and stop at the first hit; `GCLOUD_SDK_HOME` overrides the search.
+- **Repo location** — `DOTFILES_DIR` defaults to `~/Projects/dotfiles` but is overridable,
+  and `install.sh` works it out from its own path.
+- **Every tool integration** is guarded by `$+commands[...]` or a directory test, so a tool
+  that is absent on one machine simply contributes nothing there.
+- **ansible** is in `install.sh` because the work team's install scripts need it.
+
+Secrets do not sync, by design: the manifest travels with the repo, the values stay in each
+machine's own keychain. After pulling on the other machine, `sspec check` lists what still
+needs a `sspec set`.
+
+## OpenCode
+
+Two files are stowed into `~/.config/opencode/`, individually rather than as a folded
+directory, because [herdr](https://github.com/dmno-dev/herdr) owns other files there and
+rewrites them on update — a folded directory symlink would have herdr writing into this repo.
+
+- `opencode.json` — model, LSP, the `advisor` subagent, MCP servers
+- `AGENTS.md` — global agent instructions. `~/.claude/CLAUDE.md` symlinks to it, so Claude
+  Code and OpenCode read one file.
+
+Deliberately **not** stowed: `cli.json` and `tui.jsonc` (herdr edits them), `service.json`
+(contains a service password), and `package.json` / `bun.lock` / `node_modules`.
+
+Config reloads on save; no restart needed. `/reload` forces a full reload.
+
+Mapped across from `~/.claude/settings.json`:
+
+| Claude Code | Here |
+| --- | --- |
+| `model: fable` | `model: claude-agent/claude-fable-5-2` |
+| `advisorModel: opus` + `xhigh` | the `advisor` subagent, `claude-agent/opus#xhigh`, denied edit |
+| `gopls-lsp` plugin | `"lsp": true` |
+| `context7`, `resend` plugins | `mcp.servers` entries, OAuth |
+| `theme: dark` | lives in `cli.json` (not config), already `catppuccin` |
+| `hooks` → `~/.config/iterm2/cc-status` | not ported; needs an OpenCode plugin |
+| `autoMode.environment` | Claude-Code-only; stays in `settings.json` |
+
+Two things that are easy to get wrong:
+
+- The root `model` key **drops a `#variant`** — only agent and command model references keep
+  one. That is why `claude-fable-5-2` is unqualified here while `advisor` pins `#xhigh`.
+- LSP is off unless configured, and there is no per-server opt-in: `"lsp": true` enables every
+  built-in server. They start lazily, only when a matching file appears and the toolchain is
+  present, so gopls is what this actually buys on this machine. Disable individual servers with
+  `{"<name>": {"disabled": true}}`.
+
+Both MCP servers use OAuth and need a one-time sign-in: `/mcps`, select the server, sign in.
+Skills are not listed in config: `~/.agents/skills` is discovered automatically, as is
+`AGENTS.md`.
 
 ## Notes
 
-- Secrets: drop files in `$SECRETS_HOME` (`~/.local/secrets`), auto-sourced by `load-secrets`.
+- Secrets: declared in `$SECRETS_SPEC`, stored in the login keychain — see [Secrets](#secrets).
 - Local helper scripts: drop in `$HELPERS_HOME` (`~/.local/helpers`), auto-sourced by `source-helpers`.
 - `restow` alias re-runs stow to relink after edits.
+- Nix broken after a macOS upgrade: `sudo ./repair-nix.sh` (restores the `/nix` mount and daemons; delegates to `nix-installer repair` on Determinate Nix).

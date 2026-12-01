@@ -20,6 +20,13 @@ for _c in uv uvx; do
   (( $+commands[$_c] )) && eval "$($_c --generate-shell-completion zsh)"
 done
 
+# secretspec ships _secretspec in brew's site-functions; only pay for generating
+# it when some other install method (nix, cargo) left it out of fpath.
+(( $+commands[secretspec] )) && {
+  [[ -n ${^fpath}/_secretspec(#qN) ]] || source <(secretspec completions zsh)
+  compdef sspec=secretspec   # wrapper in .zfunctions/sspec
+}
+
 for _c in flux plumber yq; do
   (( $+commands[$_c] )) && eval "$($_c completion zsh)"
 done
@@ -32,16 +39,31 @@ unset _c
 # complete the `k` alias like kubectl (alias in aliases.zsh).
 (( $+commands[kubectl] )) && compdef k=kubectl
 
-# gcloud ships completion + PATH as sourceable scripts (guarded: absent on non-mac / no cask).
-gcloud_sdk=/opt/homebrew/Caskroom/gcloud-cli/latest/google-cloud-sdk
-[[ -d $gcloud_sdk ]] && {
-  source "$gcloud_sdk/completion.zsh.inc"
-  source "$gcloud_sdk/path.zsh.inc"
-}
-unset gcloud_sdk
+# gcloud ships completion + PATH as sourceable scripts. The SDK location differs
+# per machine (Homebrew cask vs. Google's own installer), so try each in turn and
+# stop at the first one that exists. Set GCLOUD_SDK_HOME in ~/.zshenv.local to
+# point somewhere else.
+for _gcloud_sdk in \
+  "$GCLOUD_SDK_HOME" \
+  /opt/homebrew/Caskroom/gcloud-cli/latest/google-cloud-sdk \
+  /opt/homebrew/share/google-cloud-sdk \
+  "$HOME/google-cloud-sdk" \
+  /usr/local/Caskroom/gcloud-cli/latest/google-cloud-sdk
+do
+  [[ -n $_gcloud_sdk && -d $_gcloud_sdk ]] || continue
+  [[ -r $_gcloud_sdk/path.zsh.inc ]] && source "$_gcloud_sdk/path.zsh.inc"
+  [[ -r $_gcloud_sdk/completion.zsh.inc ]] && source "$_gcloud_sdk/completion.zsh.inc"
+  break
+done
+unset _gcloud_sdk
 
-# ponytail: regenerates _asdf every startup; add an `[[ -f ]]` guard if it hits startup time.
+# asdf ships no completion in a standard fpath dir, so generate it - but only
+# when missing or older than the asdf binary, instead of on every startup.
 (( $+commands[asdf] )) && {
-  mkdir -p "${ASDF_DATA_DIR:-$HOME/.asdf}/completions"
-  asdf completion zsh > "${ASDF_DATA_DIR:-$HOME/.asdf}/completions/_asdf"
+  _asdf_comp="${ASDF_DATA_DIR:-$HOME/.asdf}/completions/_asdf"
+  if [[ ! -f $_asdf_comp || $commands[asdf] -nt $_asdf_comp ]]; then
+    mkdir -p "${_asdf_comp:h}"
+    asdf completion zsh > "$_asdf_comp"
+  fi
+  unset _asdf_comp
 }
