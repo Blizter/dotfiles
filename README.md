@@ -89,21 +89,35 @@ There are three BWS projects and they are not interchangeable:
 
 | Project | Alias | Role |
 | --- | --- | --- |
-| `homelab` | `bws_homelab` | personal infrastructure; the only project this manifest writes to |
+| `homelab` | `bws_homelab` | personal infrastructure; the only project written to from here |
 | `MSL` | `bws_msl` | work secrets — the entries whose keychain items are named `msl-*` |
 | `homelab-k8s` | *(none)* | cluster-generated, migrating to OpenBao, read-only |
+
+Both are reached from the personal laptop; the MSL *project* holds work secrets, but the
+*work laptop* does not use BWS at all.
 
 `homelab-k8s` is deliberately given no alias. Those secrets are consumed by workloads in the
 cluster rather than a shell, and `secretspec set` writes to the first provider in a chain — so
 the reliable way not to update it by hand is to leave it unwired.
 
+**BWS is set up on the personal laptop only.** The work laptop resolves everything from its
+own keychain. Both machines share this manifest, so it follows that **no Bitwarden alias may
+be named in the committed manifest** — a `providers = ["bws_homelab"]` here would fail on the
+work laptop, which has no such alias. The `# project:` comments next to each secret record
+which BWS project *owns* it; they are ownership, not routing.
+
 **The Bitwarden aliases are defined in `~/.config/secretspec/config.toml`, not in this repo.**
-This repo is public, and an alias URI carries its project UUID. A UUID is an identifier rather
+That file is per-machine and uncommitted, which is what lets the two laptops use different
+backends. It also keeps the project UUIDs out of a public repo: a UUID is an identifier rather
 than a credential — useless without a machine-account token — but it is an exact handle on
-infrastructure, and one of the projects belongs to an employer. The manifest names the aliases
-and each machine defines the ones it needs, so the work laptop can define `bws_msl` while the
-personal one doesn't. The trade-off: a machine that hasn't defined an alias fails on any
-secret naming it.
+infrastructure, and one of the projects belongs to an employer.
+
+To route this machine through BWS without touching the manifest, point a neutral alias at it
+in `~/.config/secretspec/config.toml` and select that alias with `--provider`, or bind the
+manifest's default to a neutral name that each machine defines for itself. The piece worth
+knowing before you build on it: `refs` keyed to the `keyring` leaf **still apply** when the
+keychain is reached through a cached wrapper alias, so adopting the kebab-case entries keeps
+working underneath a Bitwarden-first route. Verified against a throwaway manifest.
 
 Each alias is a cached route — BWS authoritative, keychain as a 1-hour cache (`keyring_cache`,
 its own prefix because a cache must address a different store than the provider it caches) —
