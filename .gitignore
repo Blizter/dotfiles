@@ -2,3 +2,6 @@
 *~
 .zcompdump*
 *.swp
+
+# Secret declarations are machine-local and generated per laptop (docs/secrets.md).
+dotfiles/.config/secretspec/

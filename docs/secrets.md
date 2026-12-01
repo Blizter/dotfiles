@@ -2,6 +2,7 @@
 
 Managed with [SecretSpec](https://secretspec.dev). `brew install secretspec`.
 
+- [The two machine-local files](#the-two-machine-local-files)
 - [The model](#the-model)
 - [Day to day](#day-to-day)
 - [Scopes](#scopes)
@@ -13,13 +14,47 @@ Managed with [SecretSpec](https://secretspec.dev). `brew install secretspec`.
 - [Things that will bite you](#things-that-will-bite-you)
 - [History and leftovers](#history-and-leftovers)
 
+## The two machine-local files
+
+Neither of these is in this repo. Both live only in `~/.config/secretspec/`, mode `600`:
+
+| File | Holds |
+| --- | --- |
+| `secretspec.toml` | the declarations — which secrets exist, their coordinates, scopes |
+| `config.toml` | provider aliases, the default provider and profile for this machine |
+
+They are deliberately **not committed, and not stowed**, for two reasons:
+
+1. **The two laptops need different content.** Bitwarden exists on the personal one only, and
+   the relevant secrets differ. A shared file would need profiles and per-machine overrides to
+   paper over a difference that simply does not belong in version control.
+2. **This repo is public.** The manifest names every service a token exists for, the keychain
+   item names, internal hostnames and the Bitwarden project names. None of that is a
+   credential, but together it is a map of the infrastructure.
+
+Regenerate them per machine rather than copying them between machines — this document is the
+specification. What the manifest needs:
+
+- `[project]` with `name`, `revision = "1.0"`, and `require_reason = "agents"`.
+- `[providers]`: `keyring = "keyring://secretspec/shared/{profile}/{key}"` and
+  `keyring_cache = "keyring://secretspec/cache/{project}/{profile}/{key}"`. Bitwarden aliases
+  belong in `config.toml`, never here.
+- `[defaults] providers = ["keyring"]`, or a neutral alias each machine binds itself.
+- `[profiles.default]` with one entry per secret: a `description`, `required = false` for
+  anything optional, `refs = { keyring = { item = "..." } }` to adopt a pre-existing keychain
+  entry, and `composed = "${OTHER}"` for a value that duplicates another.
+- `[scopes.*]` listing the secrets each tool needs. A scope must name at least one declared
+  secret; an empty one is rejected.
+
+`sspec check --no-prompt` is the acceptance test: every declared secret resolves, no missing
+required ones. The sections below describe each of these in detail.
+
 ## The model
 
 Three things that used to be one thing are now separate:
 
 1. **Declaration** — *which* secrets exist, what each is for, which ones a tool needs. Lives in
-   `dotfiles/.config/secretspec/secretspec.toml`, stowed to `$SECRETS_SPEC`
-   (`~/.config/secretspec/secretspec.toml`). Contains **no values**, so it is committed.
+   `$SECRETS_SPEC` (`~/.config/secretspec/secretspec.toml`), machine-local, no values.
 2. **Storage** — the values, in the **macOS login keychain** and/or **Bitwarden Secrets
    Manager**. Nothing on disk in this repo, no dotfile, no `.env`.
 3. **Delivery** — fetched *per command*, handed only to the process that needs them.
@@ -94,7 +129,7 @@ Provider aliases are declared at the top of the manifest:
 - `keyring_cache` — `secretspec/cache/{project}/{profile}/{key}`. Its own prefix because a
   cache must address a different store than the provider it caches.
 
-Bitwarden aliases are **not** declared in this repo; see below.
+Bitwarden aliases go in `config.toml`, not the manifest; see below.
 
 ## Adopted keychain entries
 

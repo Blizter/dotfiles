@@ -35,9 +35,8 @@ Everything that has a Homebrew package comes from Homebrew, with three deliberat
 - `dotfiles/.p10k.zsh` — Powerlevel10k prompt config
 - `dotfiles/.tmux.conf` — tmux config (uses tpm)
 - `dotfiles/.config/nvim` — Neovim config
-- `dotfiles/.config/secretspec/secretspec.toml` — secret *declarations* (no values; see
-  [docs/secrets.md](docs/secrets.md))
-- `docs/secrets.md` — how secrets management works end to end
+- `docs/secrets.md` — how secrets management works end to end, and the spec for regenerating
+  the machine-local secretspec files
 - `dotfiles/.config/opencode/` — OpenCode global config (see [OpenCode](#opencode))
 - `catppuccin-mocha.itermcolors` — iTerm2 color scheme
 - `~/.zshenv.local`, `~/.zshrc.local` — per-machine overrides, not in this repo (see
@@ -56,11 +55,11 @@ sspec set FORGEJO_API_TOKEN           # store a value
 sspec check                           # declared vs. stored; no values printed
 ```
 
-- `dotfiles/.config/secretspec/secretspec.toml` — the manifest. Declarations only, no values,
-  so it is committed and shared by both machines.
-- `~/.config/secretspec/config.toml` — per-machine, uncommitted. Holds the Bitwarden provider
-  aliases, which carry project UUIDs and so stay out of this public repo. It is also the seam
-  that lets this Mac resolve through Bitwarden while the work laptop uses its keychain.
+Both secretspec files are **machine-local and not in this repo** — `~/.config/secretspec/`
+holds `secretspec.toml` (the declarations) and `config.toml` (provider aliases, default
+profile). They differ per laptop, and together they name every service a token exists for,
+which does not belong in a public repo. Regenerate them per machine from
+[docs/secrets.md](docs/secrets.md) rather than copying them around.
 - `add_secret` / `get_secret` / `rm_secret` remain thin `security(1)` wrappers for keychain
   items that are not SecretSpec's.
 
