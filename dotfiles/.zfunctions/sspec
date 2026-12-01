@@ -1,0 +1,25 @@
+#!/bin/zsh
+#
+# secretspec, pointed at the shell-wide spec instead of the nearest project one.
+#
+#   sspec set FORGEJO_API_TOKEN      # store a value (hidden prompt)
+#   sspec check                      # declared vs. stored, no values printed
+#   sspec check --explain            # how every secret resolved
+#   sspec delete TAILSCALE_API_KEY   # forget a stored value
+#
+# Plain `secretspec` keeps working normally inside a project that has its own
+# secretspec.toml; this wrapper is only for the global one in $SECRETS_SPEC.
+
+local spec=${SECRETS_SPEC:-${XDG_CONFIG_HOME:-$HOME/.config}/secretspec/secretspec.toml}
+
+if (( ! $+commands[secretspec] )); then
+  print -u2 "sspec: secretspec not installed - brew install secretspec"
+  return 127
+fi
+
+if [[ ! -f $spec ]]; then
+  print -u2 "sspec: no spec at $spec (is the dotfiles package stowed?)"
+  return 1
+fi
+
+command secretspec --file "$spec" "$@"
