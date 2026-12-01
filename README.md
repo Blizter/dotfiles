@@ -76,7 +76,49 @@ even one the parent shell happens to have exported. The defined scopes are `terr
 
 Keychain entries are addressed as `secretspec/shared/{profile}/{key}` — deliberately without
 a project segment, so a project repo's own `secretspec.toml` can declare the same names with
-`providers = ["shared"]` and resolve these same entries instead of storing a second copy.
+`providers = ["keyring"]` and resolve these same entries instead of storing a second copy.
+
+### Where the values live
+
+Two provider kinds, named as aliases at the top of the manifest:
+
+- `keyring` — the macOS login keychain. The default for everything today.
+- `bitwarden_sm` / `bitwarden_pw` — Bitwarden Secrets Manager and Password Manager. Both are
+  compiled into the Homebrew `secretspec` build, and both are **commented out** until their
+  one missing value is filled in (a Secrets Manager project UUID, a vault collection). A
+  placeholder URI that fails to parse would break every secretspec command, not just those.
+
+Bitwarden is the piece that makes secrets *sync between the two Macs* rather than being
+re-entered on each. The aliases are written as cached routes: Bitwarden is authoritative,
+the keychain holds an 8-hour cache (`keyring_cache`, a separate prefix because a cache has to
+address a different store than the provider it caches), so a prompt or a terraform run never
+waits on the network. Move a secret over by giving it `providers = ["bitwarden_sm"]`; a
+cached alias must be the only entry in that list.
+
+Two things to know before switching:
+
+- The `bws` CLI is **not in Homebrew** — install it from Bitwarden. `bw` is: `brew install
+  bitwarden-cli`.
+- On secretspec 0.21 the `bw` provider needs `BW_SESSION` **in the environment**
+  (`export BW_SESSION="$(bw unlock --raw)"`). The provider credential that keeps the session
+  in the keychain instead landed in 0.22, so that exposure goes away on the next upgrade.
+- `BWS_ACCESS_TOKEN` is pinned to `providers = ["keyring"]`. It unlocks Secrets Manager, so it
+  can never resolve *from* Secrets Manager. Once `bitwarden_sm` is active, that token stops
+  being an application secret at all: `secretspec config provider login bitwarden_sm` stores
+  it as a provider credential, and secretspec passes it only to its own `bws` subprocess.
+
+### Adopted keychain entries
+
+Five secrets predate this setup and already existed in the keychain under kebab-case names
+(`proxmox-api-token`, `msl-internal-forgejo-token`, `msl-tailscale-api-key`,
+`digitalocean-api-key`, `age-public-key`). Rather than keep a second copy under the
+convention name, the manifest points at them with `ref = { item = "..." }`, where `item` is
+the keychain service. Reads *and writes* target the original entry in place, so `sspec set`
+updates the same item that `get_secret proxmox-api-token` reads — one value, not two that
+drift apart on rotation.
+
+macOS ties a keychain item to whatever created it, so the first secretspec read of each
+adopted entry pops a permission dialog. Choose **Always Allow**.
 
 ### Day to day
 
@@ -115,11 +157,6 @@ keychain read per shell and gives up the isolation above.
   of the program that made it, and Homebrew builds are re-signed each release. The first
   read after `brew upgrade secretspec` prompts for the login password — choose **Always
   Allow**, not Allow, or it returns every run.
-
-Sharing with project repos: the manifest addresses the keychain as
-`secretspec/shared/{profile}/{key}`, without the project name. A project's own
-`secretspec.toml` can declare the same names with `providers = ["shared"]` and resolve the
-same entries instead of keeping a second copy.
 
 `add_secret` / `get_secret` / `rm_secret` remain as thin `security(1)` wrappers for keychain
 items that are not SecretSpec's (the Nix Store volume password, for instance).
