@@ -45,8 +45,10 @@ brew install \
 brew install \
   age secretspec betterleaks grype syft hadolint sshpass
 
-# Cloud CLIs
-brew install awscli
+# Cloud CLIs and databases
+# libpq@17 is pinned to the major version the servers run, and is keg-only, so
+# .zshenv puts its bin on the PATH explicitly (psql, pg_dump, pg_isready).
+brew install awscli libpq@17
 
 # Agents and terminal tooling
 brew install \
