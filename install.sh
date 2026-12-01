@@ -1,44 +1,89 @@
 #! /bin/zsh
+#
+# Bootstrap this machine: Homebrew packages, the few tools that are not in
+# Homebrew, then stow the dotfiles package into $HOME.
+#
+# Safe to re-run: every step is idempotent.
 set -euo pipefail
 
-# brew update && \
-# brew install git wget curl tmux parallel fzf podman \
-#     opencode stow make kubectl tfenv font-caskaydia-mono-nerd-font \
-#     hadolint helm kind tree golang zoxide fluxcd/tap/flux neovim maccy && \
-# brew upgrade
+# Repo root is wherever this script lives, so the checkout can move.
+DOTFILES_DIR=${0:A:h}
 
-# brew install --cask betterdisplay
+if ! command -v brew >/dev/null 2>&1; then
+  print -u2 "Homebrew is required: https://brew.sh"
+  exit 1
+fi
 
-source ${PWD}/dotfiles/.zshenv
+print "==> Homebrew packages"
+brew update
 
-wget -qO- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
-wget -qO- https://astral.sh/uv/install.sh | sh
-curl -s "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh"  | bash && \
-chmod +x kustomize && mv kustomize ${HOME}/.local/bin/kustomize && 
+# Shell, editor, core CLI
+# coreutils puts GNU ls/date/cp ahead of the BSD ones (see the gnubin PATH entry
+# in .zshenv); the `ls --color` aliases assume them.
+brew install \
+  zsh antidote stow make curl wget git gh tmux parallel \
+  fzf zoxide neovim tree watch yq coreutils
 
-git clone https://github.com/tmux-plugins/tpm ~/.tmux/plugins/tpm
+# Languages and version management
+# Python is deliberately absent: uv manages interpreters (`uv python install`).
+# Terraform/OpenTofu are deliberately absent: they come from a per-project
+# nix-shell, and the `tf` alias picks up whichever one the shell provides.
+brew install \
+  go golangci-lint gopls node asdf direnv prek uv
 
-# Download Kubectx
-[ ! -f "${HOME}/.local/bin/kubectx" ] && \
-    curl https://api.github.com/repos/ahmetb/kubectx/releases/latest \
-        | grep -i "browser_download_url" | grep "/kubectx\"" | cut -d '"' -f 4 \
-        | wget -i - -O ${HOME}/.local/bin/kubectx \
-    && chmod +x ~/.local/bin/kubectx
+# Containers and Kubernetes
+brew install \
+  podman qemu kubernetes-cli kubelogin kubeseal kind helm@3 talosctl \
+  kubectx kustomize docker-compose
 
-# Download Kubens
-[ ! -f "${HOME}/.local/bin/kubens" ] && \
-    curl https://api.github.com/repos/ahmetb/kubectx/releases/latest \
-        | grep -i "browser_download_url" | grep "/kubens\"" | cut -d '"' -f 4 \
-        | wget -i - -O ${HOME}/.local/bin/kubens \
-    && chmod +x ~/.local/bin/kubens
+# Infrastructure as code
+# ansible is needed for the work team's install scripts.
+brew install \
+  ansible tflint checkov
 
-# AWS cli version 2 Install
-[ ! -f "/usr/local/bin/aws" ] && curl "https://awscli.amazonaws.com/AWSCLIV2.pkg" -o "AWSCLIV2.pkg" && \
-    sudo installer -pkg AWSCLIV2.pkg -target / && \
-    rm AWSCLIV2.pkg
+# Secrets and supply chain
+brew install \
+  age secretspec betterleaks grype syft hadolint sshpass
 
-exec zsh && \
-  stow --restow --target=${HOME} \
-    "${HOME}/Projects/personal/dotfiles/dotfiles/dotfiles"
+# Cloud CLIs
+brew install awscli
 
-echo "Done"
+# Agents and terminal tooling
+brew install \
+  opencode herdr rtk
+
+# Networking and media
+brew install \
+  ipcalc tailscale mpv
+
+brew install --cask \
+  font-caskaydia-mono-nerd-font claude-code zed freelens gcloud-cli \
+  alt-tab betterdisplay caffeine hiddenbar maccy wireshark-chmodbpf
+
+# Already have VS Code installed by hand? Let Homebrew take it over instead of
+# reinstalling, with the app closed:
+#   brew install --cask --adopt visual-studio-code
+brew list --cask visual-studio-code >/dev/null 2>&1 || \
+  print "note: VS Code is not managed by Homebrew; see the comment above this line"
+
+brew upgrade
+
+print "==> Tools installed outside Homebrew"
+mkdir -p "${HOME}/.local/bin"
+
+# tpm has no Homebrew formula.
+if [ ! -d "${HOME}/.tmux/plugins/tpm" ]; then
+  git clone https://github.com/tmux-plugins/tpm "${HOME}/.tmux/plugins/tpm"
+fi
+
+# nvm is intentionally NOT installed from Homebrew: upstream does not support
+# that, and node here comes from the `node` formula. If you want nvm, use its
+# own installer; .zshenv sources it from $NVM_DIR when present.
+
+print "==> Stowing dotfiles into ${HOME}"
+# Keep real directories where a third party writes alongside our files, so stow
+# links individual files instead of folding the whole directory into the repo.
+mkdir -p "${HOME}/.config/secretspec" "${HOME}/.config/opencode"
+stow --restow --dir "${DOTFILES_DIR}" --target "${HOME}" dotfiles
+
+print "Done. Start a new shell, or run: exec zsh"

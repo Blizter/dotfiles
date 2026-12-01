@@ -1,0 +1,10 @@
+#!/bin/zsh
+#
+# Log into the SSO session (not a single profile), refreshing the token every
+# profile under it shares.
+#
+#   aws-sso [session]      # session defaults to AWS_SSO_SESSION or 'mistplay'
+
+local session=${1:-${AWS_SSO_SESSION:-mistplay}}
+
+aws sso login --sso-session "$session"

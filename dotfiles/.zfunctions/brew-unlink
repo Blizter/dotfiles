@@ -1,0 +1,12 @@
+#!/bin/zsh
+#
+# Relink every installed formula, overwriting conflicts. Repairs the symlinks in
+# /opt/homebrew/bin after an upgrade leaves a formula unlinked.
+#
+# Casks are not symlinked this way, so only formulae are touched.
+
+brew list --formula | xargs -P8 -I{} zsh -c '
+  brew unlink {} >/dev/null 2>&1
+  brew link --overwrite --force {} >/dev/null 2>&1
+'
+print -r -- "brew-unlink: relinked $(brew list --formula | wc -l | tr -d ' ') formulae"

@@ -1,0 +1,17 @@
+#!/bin/zsh
+#
+# Log into an AWS SSO profile and export its temporary credentials into this
+# shell, for tools that read AWS_* rather than a profile.
+#
+#   aws2env <profile>
+
+local profile=$1
+
+if [[ -z $profile ]]; then
+  print -u2 "usage: aws2env <profile>"
+  return 2
+fi
+
+aws sso login --color on --profile "$profile" || return $?
+eval "$(aws configure export-credentials --profile "$profile" --format env)"
+print -r -- "aws2env: exported credentials for profile '$profile'"
