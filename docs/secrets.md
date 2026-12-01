@@ -140,6 +140,20 @@ TF_VAR_forgejo_api_token = { description = "...", composed = "${FORGEJO_API_TOKE
 One value, two names: rotation is a single `sspec set FORGEJO_API_TOKEN`. The derived name is
 read-only — `sspec set TF_VAR_forgejo_api_token` is refused, which is the point.
 
+**`TF_VAR_git_token` is deliberately *not* derived from it**, despite looking like it should
+be. It authenticates against a second, separate Forgejo deployment — codey's
+(`msl.app.codey.ch`), used by mediaport's kubernetes stack for the `forgejo` provider and
+Flux's git HTTP auth. Two instances, two tokens.
+
+That one needs care:
+
+- **It cannot be regenerated here.** Codey's Forgejo is administered by someone else.
+- **It has exactly one copy**, at `secretspec/shared/default/TF_VAR_git_token` in this Mac's
+  login keychain. No adopted entry, and it was deliberately excluded from the BWS import. Losing
+  that keychain item means asking whoever runs that instance for a new token.
+
+Back it up to the MSL project as soon as that alias is wired up.
+
 ## Bitwarden Secrets Manager
 
 The intended source of truth. Producer systems write tokens straight into BWS, so a rotation
@@ -223,8 +237,9 @@ It prints names and status, never values, and skips anything already in the dest
 is safe to re-run. Scope the throwaway manifest to one project's secrets: a blanket import
 would push MSL-owned secrets into the personal `homelab` project. Keep out of it:
 `BWS_ACCESS_TOKEN` (bootstrap credential — must stay keyring-only or it cannot unlock BWS),
-`SOPS_AGE_KEY_FILE` (a machine-specific path), and any composed secret (`import` skips derived
-values anyway).
+`SOPS_AGE_KEY_FILE` (a machine-specific path), MSL-owned secrets (`FORGEJO_API_TOKEN`,
+`TAILSCALE_API_KEY`, `TF_VAR_git_token` — they belong in the MSL project), and any composed
+secret (`import` skips derived values anyway).
 
 ### Status
 
