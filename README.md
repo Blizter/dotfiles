@@ -80,24 +80,41 @@ a project segment, so a project repo's own `secretspec.toml` can declare the sam
 
 ### Where the values live
 
-Two provider aliases at the top of the manifest:
+`keyring` — the macOS login keychain — is the default for everything today, and is defined in
+the committed manifest. Bitwarden Secrets Manager is the intended source of truth: producer
+systems write tokens straight into BWS, so a rotation propagates to both Macs on its own
+instead of being re-entered per machine.
 
-- `keyring` — the macOS login keychain. The default for everything today.
-- `bitwarden_sm` — Bitwarden Secrets Manager, the intended source of truth. **Commented out**
-  until its project UUID is filled in; a placeholder URI that fails to parse would break every
-  secretspec command, not just the Bitwarden ones.
+There are three BWS projects and they are not interchangeable:
 
-Secrets Manager is what makes secrets *sync between the two Macs*: producer systems write
-tokens straight into BWS, so a rotation propagates on its own instead of being re-entered per
-machine. The alias is a cached route — BWS authoritative, the keychain holding an 8-hour cache
-(`keyring_cache`, a separate prefix because a cache must address a different store than the
-provider it caches) — so a prompt or a terraform run never waits on the network. Move a secret
-over with `providers = ["bitwarden_sm"]`; a cached alias must be the only entry in that list.
-Force a refresh before the window expires with `sspec cache clear [NAME]`.
+| Project | Alias | Role |
+| --- | --- | --- |
+| `homelab` | `bws_homelab` | personal infrastructure; the only project this manifest writes to |
+| `MSL` | `bws_msl` | work secrets — the entries whose keychain items are named `msl-*` |
+| `homelab-k8s` | *(none)* | cluster-generated, migrating to OpenBao, read-only |
+
+`homelab-k8s` is deliberately given no alias. Those secrets are consumed by workloads in the
+cluster rather than a shell, and `secretspec set` writes to the first provider in a chain — so
+the reliable way not to update it by hand is to leave it unwired.
+
+**The Bitwarden aliases are defined in `~/.config/secretspec/config.toml`, not in this repo.**
+This repo is public, and an alias URI carries its project UUID. A UUID is an identifier rather
+than a credential — useless without a machine-account token — but it is an exact handle on
+infrastructure, and one of the projects belongs to an employer. The manifest names the aliases
+and each machine defines the ones it needs, so the work laptop can define `bws_msl` while the
+personal one doesn't. The trade-off: a machine that hasn't defined an alias fails on any
+secret naming it.
+
+Each alias is a cached route — BWS authoritative, keychain as a 1-hour cache (`keyring_cache`,
+its own prefix because a cache must address a different store than the provider it caches) —
+so a prompt or a terraform run never waits on the network. `sspec cache clear [NAME]` forces a
+refresh inside that window. A cached alias must be the only entry in a `providers` list.
 
 Enabling it needs the `bws` CLI, which is **not in Homebrew** — install it from Bitwarden —
-and then `secretspec config provider login bitwarden_sm` to put the machine-account token in
-the keychain.
+then `secretspec config provider login bws_homelab_remote`. Note it is the *leaf* alias that
+owns the credential, not the cached wrapper. Each project's token is pinned to its own
+keychain item, so homelab and MSL can use different machine accounts, which they must if the
+projects live in different Bitwarden organizations.
 
 The Password Manager provider (`bw://`) is deliberately unused. Producers write to Secrets
 Manager, and on secretspec 0.21 the `bw` provider requires `BW_SESSION` exported into the
