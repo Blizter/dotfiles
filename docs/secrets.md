@@ -30,7 +30,7 @@ terminal inherited every production token, and a stray `env` or crash dump print
 plain shell holds none:
 
 ```console
-$ echo $PROXMOX_VE_API_TOKEN      # nothing: not in the environment
+$ echo $DIGITALOCEAN_TOKEN        # nothing: not in the environment
 
 $ with-secrets -s terraform tofu plan     # tofu gets exactly the terraform scope
 ```
@@ -76,7 +76,7 @@ even one the parent shell exported.
 
 | Scope | Contents |
 | --- | --- |
-| `terraform` | the `TF_VAR_*` vars plus Proxmox, DigitalOcean, Tailscale |
+| `terraform` | the `TF_VAR_*` vars plus DigitalOcean and Tailscale |
 | `sops` | `SOPS_AGE_KEY_FILE`, `AGE_PUBLIC_KEY` |
 | `aws` | the two long-lived AWS keys |
 
@@ -98,27 +98,26 @@ Bitwarden aliases are **not** declared in this repo; see below.
 
 ## Adopted keychain entries
 
-Five secrets predate this setup and already existed in the keychain under kebab-case names.
+Four secrets predate this setup and already existed in the keychain under kebab-case names.
 Rather than keep a second copy under the convention name, the manifest points at them:
 
 | Declared name | Keychain service |
 | --- | --- |
-| `PROXMOX_VE_API_TOKEN` | `proxmox-api-token` |
 | `FORGEJO_API_TOKEN` | `msl-internal-forgejo-token` |
 | `TAILSCALE_API_KEY` | `msl-tailscale-api-key` |
 | `DIGITALOCEAN_TOKEN` | `digitalocean-api-key` |
 | `AGE_PUBLIC_KEY` | `age-public-key` |
 
 ```toml
-PROXMOX_VE_API_TOKEN = { description = "...", refs = { keyring = { item = "proxmox-api-token" } } }
+DIGITALOCEAN_TOKEN = { description = "...", refs = { keyring = { item = "digitalocean-api-key" } } }
 ```
 
 Reads *and writes* target the original entry, so `sspec set` updates the same item that
-`get_secret proxmox-api-token` reads — one value, not two drifting apart on rotation.
+`get_secret digitalocean-api-key` reads — one value, not two drifting apart on rotation.
 
 The coordinates are scoped to the `keyring` alias rather than written as a bare `ref`, which
 would apply to *every* provider: with Bitwarden enabled, a bare ref would send it looking for a
-BWS secret literally named `proxmox-api-token` instead of the flat key `PROXMOX_VE_API_TOKEN`.
+BWS secret literally named `digitalocean-api-key` instead of the flat key `DIGITALOCEAN_TOKEN`.
 Verified behaviour, against throwaway manifests:
 
 - coordinates scoped to the **selected** alias resolve through the adopted entry;
@@ -241,8 +240,8 @@ secret (`import` skips derived values anyway).
 
 ### Status
 
-`homelab` holds `PROXMOX_VE_API_TOKEN`, `DIGITALOCEAN_TOKEN`, `AGE_PUBLIC_KEY` and
-`TF_VAR_homelab_project_id`. The manifest still defaults to `keyring`, so those four currently
+`homelab` holds `DIGITALOCEAN_TOKEN`, `AGE_PUBLIC_KEY` and
+`TF_VAR_homelab_project_id`. The manifest still defaults to `keyring`, so those three currently
 exist in both places with nothing declaring which wins. Making BWS authoritative is the
 indirection step below.
 
