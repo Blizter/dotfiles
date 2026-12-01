@@ -213,7 +213,9 @@ Skills are not listed in config: `~/.agents/skills` is discovered automatically,
   `${INCUS_CONF:-~/.config/incus}/config.yml` with zsh builtins, so it forks nothing and keeps
   working outside the nix-shell that provides the binary. `INCUS_REMOTE` overrides it, and
   `POWERLEVEL9K_INCUS_HIDDEN_REMOTES` (default `local`) keeps it quiet when you're on the local
-  socket — set it to `()` to always show. **`p10k configure` rewrites `.p10k.zsh` from scratch
-  and will drop both the segment and its entry in `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`;** the
-  block is marked `HAND-ADDED SEGMENT` so you can find and restore it.
+  socket — set it to `()` to always show. It renders as a Nerd Font isometric cube (U+F1B2) in
+  the incus logo's own orange (`#dd4814` → xterm 166). **`p10k configure` rewrites `.p10k.zsh`
+  from scratch and will drop both the segment and its entry in
+  `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`;** the block is marked `HAND-ADDED SEGMENT` so you can
+  find and restore it.
 - Nix broken after a macOS upgrade: `sudo ./repair-nix.sh` (restores the `/nix` mount and daemons; delegates to `nix-installer repair` on Determinate Nix).

@@ -1779,11 +1779,13 @@
   # of incus's own config.yml rather than by running `incus`, because the incus binary only
   # exists inside a nix-shell here while the config always lives in $HOME - so the prompt is
   # correct in both. It forks nothing: the file is parsed with zsh builtins.
-  typeset -g POWERLEVEL9K_INCUS_FOREGROUND=4
+  typeset -g POWERLEVEL9K_INCUS_FOREGROUND=166
   # Remotes not worth announcing. Set to an empty array to always show the remote.
   typeset -ga POWERLEVEL9K_INCUS_HIDDEN_REMOTES=(local)
-  # Swap this if your font draws it as a box.
-  typeset -g POWERLEVEL9K_INCUS_ICON='⬢'
+  # Isometric cube, matching the incus logo. All of these are present in CaskaydiaMono
+  # Nerd Font if you prefer another: U+F1B3 cubes, U+F01A7 md-cube, U+F01A8 md-cube-outline,
+  # U+F0328 md-layers, U+2B22 hexagon.
+  typeset -g POWERLEVEL9K_INCUS_ICON=''
 
   function prompt_incus() {
     local cfg=${INCUS_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/incus}/config.yml
