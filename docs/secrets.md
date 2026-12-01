@@ -78,7 +78,6 @@ even one the parent shell exported.
 | --- | --- |
 | `terraform` | the `TF_VAR_*` vars plus Proxmox, DigitalOcean, Tailscale |
 | `sops` | `SOPS_AGE_KEY_FILE`, `AGE_PUBLIC_KEY` |
-| `bws` | `BWS_ACCESS_TOKEN` |
 | `aws` | the two long-lived AWS keys |
 
 A scope's dependencies are resolved without being exposed: `terraform` exposes
@@ -236,7 +235,6 @@ secretspec --file /path/to/throwaway.toml import keyring
 It prints names and status, never values, and skips anything already in the destination, so it
 is safe to re-run. Scope the throwaway manifest to one project's secrets: a blanket import
 would push MSL-owned secrets into the personal `homelab` project. Keep out of it:
-`BWS_ACCESS_TOKEN` (bootstrap credential — must stay keyring-only or it cannot unlock BWS),
 `SOPS_AGE_KEY_FILE` (a machine-specific path), MSL-owned secrets (`FORGEJO_API_TOKEN`,
 `TAILSCALE_API_KEY`, `TF_VAR_git_token` — they belong in the MSL project), and any composed
 secret (`import` skips derived values anyway).
@@ -289,8 +287,14 @@ shared file.
   adopted entry, and the first read after `brew upgrade secretspec` re-signs the binary, pops a
   dialog. Choose **Always Allow** — plain *Allow* grants one read and it returns every run.
 - **`--provider` overrides everything**, including `refs` and a secret's own `providers`. Under
-  `--provider bws_homelab`, `BWS_ACCESS_TOKEN` reports missing even though it is pinned to the
-  keyring. That is the flag, not a misconfiguration.
+  `--provider bws_homelab`, a secret that lives only in the keychain reports missing. That is
+  the flag, not a misconfiguration.
+- **The BWS access token is not a declared secret.** It is a *provider credential*, stored by
+  `sspec config provider login bws_homelab_remote` and handed only to secretspec's own `bws`
+  subprocess. Declaring it would put the key to every other secret back into any shell that
+  loads the profile. The old `BWS_ACCESS_TOKEN` declaration and its `bws` scope are gone;
+  `secretspec/shared/default/BWS_ACCESS_TOKEN` is an orphaned leftover, safe to delete once
+  `sspec check --provider bws_homelab` works.
 - **Revoking a BWS token** takes up to an hour to stop an already-authenticated session.
 - **`add_secret` / `get_secret` / `rm_secret`** remain thin `security(1)` wrappers for keychain
   items that are not SecretSpec's — the Nix Store volume password, for instance.
