@@ -20,6 +20,8 @@ Everything that has a Homebrew package comes from Homebrew, with three deliberat
 - **Terraform / OpenTofu** — provided by a per-project `nix-shell`. The `tf` alias and the
   completions resolve to whichever of the two that shell provides, so nothing here pins a
   version.
+- **incus** — also from a `nix-shell`, so the client is only on `PATH` inside one. The prompt
+  segment below reads incus's config file rather than the binary, so it still works outside.
 - **nvm** — upstream does not support installing nvm through Homebrew. `node` comes from the
   `node` formula; `.zshenv` still sources nvm from `$NVM_DIR` if you install it yourself.
 
@@ -206,4 +208,12 @@ Skills are not listed in config: `~/.agents/skills` is discovered automatically,
 - Secrets: declared in `$SECRETS_SPEC`, stored in the login keychain — see [Secrets](#secrets).
 - Local helper scripts: drop in `$HELPERS_HOME` (`~/.local/helpers`), auto-sourced by `source-helpers`.
 - `restow` alias re-runs stow to relink after edits.
+- Prompt: `.p10k.zsh` carries one hand-added segment, `incus`, showing which incus server the
+  client points at — `remote`, or `remote/project` when the project isn't `default`. It parses
+  `${INCUS_CONF:-~/.config/incus}/config.yml` with zsh builtins, so it forks nothing and keeps
+  working outside the nix-shell that provides the binary. `INCUS_REMOTE` overrides it, and
+  `POWERLEVEL9K_INCUS_HIDDEN_REMOTES` (default `local`) keeps it quiet when you're on the local
+  socket — set it to `()` to always show. **`p10k configure` rewrites `.p10k.zsh` from scratch
+  and will drop both the segment and its entry in `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`;** the
+  block is marked `HAND-ADDED SEGMENT` so you can find and restore it.
 - Nix broken after a macOS upgrade: `sudo ./repair-nix.sh` (restores the `/nix` mount and daemons; delegates to `nix-installer repair` on Determinate Nix).

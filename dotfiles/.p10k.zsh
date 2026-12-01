@@ -77,6 +77,7 @@
     scalaenv                # scala version from scalaenv (https://github.com/scalaenv/scalaenv)
     haskell_stack           # haskell version from stack (https://haskellstack.org/)
     kubecontext             # current kubernetes context (https://kubernetes.io/)
+    incus                   # current incus remote (https://linuxcontainers.org/incus/)
     terraform               # terraform workspace (https://www.terraform.io)
     # terraform_version     # terraform version (https://www.terraform.io)
     aws                     # aws profile (https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-profiles.html)
@@ -1769,6 +1770,56 @@
   typeset -g POWERLEVEL9K_TIME_VISUAL_IDENTIFIER_EXPANSION=
   # Custom prefix.
   # typeset -g POWERLEVEL9K_TIME_PREFIX='at '
+
+  ##################[ incus: current incus remote (https://linuxcontainers.org/incus/) ]##################
+  # HAND-ADDED SEGMENT. `p10k configure` regenerates this file from scratch and will drop both
+  # this block and the `incus` entry in POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS. Re-add them after.
+  #
+  # Shows which incus server ("node") the client is pointed at. The remote is read straight out
+  # of incus's own config.yml rather than by running `incus`, because the incus binary only
+  # exists inside a nix-shell here while the config always lives in $HOME - so the prompt is
+  # correct in both. It forks nothing: the file is parsed with zsh builtins.
+  typeset -g POWERLEVEL9K_INCUS_FOREGROUND=4
+  # Remotes not worth announcing. Set to an empty array to always show the remote.
+  typeset -ga POWERLEVEL9K_INCUS_HIDDEN_REMOTES=(local)
+  # Swap this if your font draws it as a box.
+  typeset -g POWERLEVEL9K_INCUS_ICON='⬢'
+
+  function prompt_incus() {
+    local cfg=${INCUS_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/incus}/config.yml
+    # INCUS_REMOTE overrides the config file, same as for the incus client itself.
+    local remote=$INCUS_REMOTE project= name= line=
+    local -i in_remotes=0
+    local -A projects
+
+    if [[ -r $cfg ]]; then
+      while IFS= read -r line; do
+        if [[ $line == 'default-remote:'* ]]; then
+          [[ -n $remote ]] || remote=${${line#default-remote:}//[\"\' ]/}
+        elif [[ $line == 'remotes:'* ]]; then
+          in_remotes=1
+        elif [[ $line == [^[:space:]]* ]]; then
+          in_remotes=0            # some other top-level key
+        elif (( in_remotes )); then
+          if [[ $line == '  '[^[:space:]]*':'* ]]; then
+            name=${${line%%:*}// /}
+          elif [[ $line == '    project:'* && -n $name ]]; then
+            projects[$name]=${${line#*project:}//[\"\' ]/}
+          fi
+        fi
+      done < $cfg
+      project=${projects[$remote]}
+    fi
+
+    [[ -n $remote ]] || return 0
+    (( ${POWERLEVEL9K_INCUS_HIDDEN_REMOTES[(Ie)$remote]} )) && return 0
+
+    local text=$remote
+    [[ -n $project && $project != default ]] && text+="/$project"
+    p10k segment -f $POWERLEVEL9K_INCUS_FOREGROUND -i $POWERLEVEL9K_INCUS_ICON -t $text
+  }
+
+  function instant_prompt_incus() { prompt_incus }
 
   # Example of a user-defined prompt segment. Function prompt_example will be called on every
   # prompt if `example` prompt segment is added to POWERLEVEL9K_LEFT_PROMPT_ELEMENTS or
