@@ -35,7 +35,9 @@ Everything that has a Homebrew package comes from Homebrew, with three deliberat
 - `dotfiles/.p10k.zsh` — Powerlevel10k prompt config
 - `dotfiles/.tmux.conf` — tmux config (uses tpm)
 - `dotfiles/.config/nvim` — Neovim config
-- `dotfiles/.config/secretspec/secretspec.toml` — secret *declarations* (no values; see [Secrets](#secrets))
+- `dotfiles/.config/secretspec/secretspec.toml` — secret *declarations* (no values; see
+  [docs/secrets.md](docs/secrets.md))
+- `docs/secrets.md` — how secrets management works end to end
 - `dotfiles/.config/opencode/` — OpenCode global config (see [OpenCode](#opencode))
 - `catppuccin-mocha.itermcolors` — iTerm2 color scheme
 - `~/.zshenv.local`, `~/.zshrc.local` — per-machine overrides, not in this repo (see
@@ -43,187 +45,24 @@ Everything that has a Homebrew package comes from Homebrew, with three deliberat
 
 ## Secrets
 
-Managed with [SecretSpec](https://secretspec.dev). `brew install secretspec`.
-
-### How it works
-
-Three things that used to be one thing are now separate:
-
-1. **Declaration** — *which* secrets exist, what each is for, which ones a given tool needs.
-   This lives in `dotfiles/.config/secretspec/secretspec.toml`, stowed to `$SECRETS_SPEC`
-   (`~/.config/secretspec/secretspec.toml`). It contains **no values**, so it is committed
-   to this repo like any other config.
-2. **Storage** — the values themselves, in the **macOS login keychain**, encrypted at rest
-   and guarded by the OS. Nothing on disk in this repo, no dotfile, no `.env`.
-3. **Delivery** — values are fetched *per command*, at the moment they are needed, and
-   handed only to the process that needs them.
-
-That third point is the real change. Previously every secret was exported into every shell,
-which meant every editor, every language server, every `npm install` and every AI agent
-launched from that terminal inherited every production token — and a stray `env` or crash
-dump could print them. Now a plain shell holds none of them:
-
-```console
-$ echo $PROXMOX_VE_API_TOKEN      # nothing: not in the environment
-
-$ with-secrets -s terraform tofu plan     # tofu gets exactly the terraform scope
-```
-
-A **scope** is a named subset of the manifest, so a tool is handed only its own credentials.
-`with-secrets -s <scope>` also *strips* every other declared secret from the child process,
-even one the parent shell happens to have exported. The defined scopes are `terraform`,
-`sops`, `bws` and `aws`; they are at the bottom of the manifest.
-
-Keychain entries are addressed as `secretspec/shared/{profile}/{key}` — deliberately without
-a project segment, so a project repo's own `secretspec.toml` can declare the same names with
-`providers = ["keyring"]` and resolve these same entries instead of storing a second copy.
-
-### Where the values live
-
-`keyring` — the macOS login keychain — is the default for everything today, and is defined in
-the committed manifest. Bitwarden Secrets Manager is the intended source of truth: producer
-systems write tokens straight into BWS, so a rotation propagates to both Macs on its own
-instead of being re-entered per machine.
-
-There are three BWS projects and they are not interchangeable:
-
-| Project | Alias | Role |
-| --- | --- | --- |
-| `homelab` | `bws_homelab` | personal infrastructure; the only project written to from here |
-| `MSL` | `bws_msl` | work secrets — the entries whose keychain items are named `msl-*` |
-| `homelab-k8s` | *(none)* | cluster-generated, migrating to OpenBao, read-only |
-
-Both are reached from the personal laptop; the MSL *project* holds work secrets, but the
-*work laptop* does not use BWS at all.
-
-`homelab-k8s` is deliberately given no alias. Those secrets are consumed by workloads in the
-cluster rather than a shell, and `secretspec set` writes to the first provider in a chain — so
-the reliable way not to update it by hand is to leave it unwired.
-
-**BWS is set up on the personal laptop only.** The work laptop resolves everything from its
-own keychain. Both machines share this manifest, so it follows that **no Bitwarden alias may
-be named in the committed manifest** — a `providers = ["bws_homelab"]` here would fail on the
-work laptop, which has no such alias. The `# project:` comments next to each secret record
-which BWS project *owns* it; they are ownership, not routing.
-
-**The Bitwarden aliases are defined in `~/.config/secretspec/config.toml`, not in this repo.**
-That file is per-machine and uncommitted, which is what lets the two laptops use different
-backends. It also keeps the project UUIDs out of a public repo: a UUID is an identifier rather
-than a credential — useless without a machine-account token — but it is an exact handle on
-infrastructure, and one of the projects belongs to an employer.
-
-To route this machine through BWS without touching the manifest, point a neutral alias at it
-in `~/.config/secretspec/config.toml` and select that alias with `--provider`, or bind the
-manifest's default to a neutral name that each machine defines for itself. The piece worth
-knowing before you build on it: `refs` keyed to the `keyring` leaf **still apply** when the
-keychain is reached through a cached wrapper alias, so adopting the kebab-case entries keeps
-working underneath a Bitwarden-first route. Verified against a throwaway manifest.
-
-Each alias is a cached route — BWS authoritative, keychain as a 1-hour cache (`keyring_cache`,
-its own prefix because a cache must address a different store than the provider it caches) —
-so a prompt or a terraform run never waits on the network. `sspec cache clear [NAME]` forces a
-refresh inside that window. A cached alias must be the only entry in a `providers` list.
-
-Enabling it needs the `bws` CLI, which is **not in Homebrew** — install it from Bitwarden —
-then store the machine-account token:
+Managed with [SecretSpec](https://secretspec.dev): declarations are committed, values live in
+the macOS login keychain and Bitwarden Secrets Manager, and nothing is exported into every
+shell. **See [docs/secrets.md](docs/secrets.md)** for the full picture.
 
 ```sh
-sspec config provider login bws_homelab_remote
+with-secrets -s terraform tofu plan   # run one command with one scope's secrets
+secrets-env                           # load into this shell, on purpose
+sspec set FORGEJO_API_TOKEN           # store a value
+sspec check                           # declared vs. stored; no values printed
 ```
 
-Two things that are easy to get wrong here. Use **`sspec`, not bare `secretspec`**: `config`
-subcommands run "in a project" and find the manifest by walking up from the working
-directory, so outside a project repo they fail with *No secretspec.toml found* — `sspec`
-passes `--file`. And it is the **leaf** alias that owns the credential, not the cached
-wrapper.
-
-Never add the token to the keychain by hand; `login` writes it to the exact location
-resolution reads back from. A token belongs to a *machine account*, not a project — so if one
-machine account reaches both projects, store it once and point both aliases at the same
-keychain item. Each alias is pinned to its own item here (`bws-homelab-access-token`,
-`bws-msl-access-token`) so that separate accounts work, which is required if work and
-personal are different Bitwarden organizations.
-
-The Password Manager provider (`bw://`) is deliberately unused. Producers write to Secrets
-Manager, and on secretspec 0.21 the `bw` provider requires `BW_SESSION` exported into the
-shell — exactly the exposure this setup exists to remove. (The credential that keeps the
-session in the keychain arrived in 0.22.)
-
-`BWS_ACCESS_TOKEN` is pinned to `providers = ["keyring"]`: it unlocks Secrets Manager, so it
-can never resolve *from* Secrets Manager. Once `bitwarden_sm` is live it stops being an
-application secret at all — it becomes a provider credential that secretspec passes only to
-its own `bws` subprocess, and the declaration can be deleted.
-
-### Adopted keychain entries
-
-Five secrets predate this setup and already existed in the keychain under kebab-case names
-(`proxmox-api-token`, `msl-internal-forgejo-token`, `msl-tailscale-api-key`,
-`digitalocean-api-key`, `age-public-key`). Rather than keep a second copy under the
-convention name, the manifest points at them with `refs = { keyring = { item = "..." } }`,
-where `item` is the keychain service. Reads *and writes* target the original entry in place,
-so `sspec set` updates the same item that `get_secret proxmox-api-token` reads — one value,
-not two that drift apart on rotation.
-
-The coordinates are scoped to the `keyring` alias rather than written as a bare `ref`, which
-would apply to *every* provider: once `bitwarden_sm` is enabled, a bare ref would send it
-looking for a BWS secret literally named `proxmox-api-token` instead of the flat key
-`PROXMOX_VE_API_TOKEN`. Verified both halves of that behaviour against throwaway manifests.
-
-macOS ties a keychain item to whatever created it, so the first secretspec read of each
-adopted entry pops a permission dialog. Choose **Always Allow**.
-
-### Day to day
-
-| Command | What it does |
-| --- | --- |
-| `sspec set FORGEJO_API_TOKEN` | store a value (hidden prompt, straight to the keychain) |
-| `sspec check` | what is declared vs. what is stored; no values printed |
-| `sspec check --explain` | how each secret resolved |
-| `sspec delete TAILSCALE_API_KEY` | forget a stored value |
-| `with-secrets -s terraform tofu plan` | run one command with one scope's secrets in its env |
-| `secrets-env -s sops` | load into *this* shell deliberately (prints names only) |
-| `migrate-secrets` | one-shot import of the old plaintext files into the keychain |
-
-`with-secrets` is the one to reach for. `secrets-env` is the escape hatch for when a tool has
-to be driven across several commands and really does need the values in the shell; it prints
-the names it loaded and nothing else.
-
-**Adding a secret:** declare it in the manifest (`sspec add NAME -d "what it is"`, or edit
-the file directly and add it to a scope), then `sspec set NAME`. Commit the manifest change —
-that is the whole point: the declaration travels, the value never does.
-
-**Rotating one:** `sspec set NAME` overwrites in place. No file to edit, nothing to grep for
-afterwards.
-
-To restore the old behaviour of every shell holding every token, set `SECRETS_AUTOLOAD=1`
-before `.zshrc` runs; `SECRETS_SCOPE` / `SECRETS_PROFILE` narrow what it loads. It costs a
-keychain read per shell and gives up the isolation above.
-
-### Things that will bite you otherwise
-
-- **Agents must say why.** `require_reason = "agents"` in the manifest means a session
-  SecretSpec detects as an AI coding agent has to pass `--reason "..."` (`-r` on
-  `with-secrets` / `secrets-env`) to touch a secret. Interactive use is unaffected. Access
-  is logged, values never, to `~/.local/state/secretspec/audit.log`.
-- **Keychain prompts after an upgrade.** macOS ties a keychain item to the signing identity
-  of the program that made it, and Homebrew builds are re-signed each release. The first
-  read after `brew upgrade secretspec` prompts for the login password — choose **Always
-  Allow**, not Allow, or it returns every run.
-
-`add_secret` / `get_secret` / `rm_secret` remain as thin `security(1)` wrappers for keychain
-items that are not SecretSpec's (the Nix Store volume password, for instance).
-
-### Migrating off `~/.local/secrets`
-
-```sh
-migrate-secrets      # sources the legacy files in a subshell, imports declared names
-sspec check          # confirm every required secret resolves
-rm -P ~/.local/secrets/*   # -P overwrites before unlinking
-```
-
-`migrate-secrets` prints names and status, never values, and skips anything already stored,
-so it is safe to rerun. `load-secrets` nags on every shell start until the plaintext files
-are gone.
+- `dotfiles/.config/secretspec/secretspec.toml` — the manifest. Declarations only, no values,
+  so it is committed and shared by both machines.
+- `~/.config/secretspec/config.toml` — per-machine, uncommitted. Holds the Bitwarden provider
+  aliases, which carry project UUIDs and so stay out of this public repo. It is also the seam
+  that lets this Mac resolve through Bitwarden while the work laptop uses its keychain.
+- `add_secret` / `get_secret` / `rm_secret` remain thin `security(1)` wrappers for keychain
+  items that are not SecretSpec's.
 
 ## Per-machine differences
 
@@ -248,9 +87,10 @@ Things already written to tolerate drift:
   that is absent on one machine simply contributes nothing there.
 - **ansible** is in `install.sh` because the work team's install scripts need it.
 
-Secrets do not sync, by design: the manifest travels with the repo, the values stay in each
-machine's own keychain. After pulling on the other machine, `sspec check` lists what still
-needs a `sspec set`.
+Secrets do not sync through this repo, by design: the manifest travels, the values stay in
+each machine's own keychain or come from Bitwarden — which is set up on the personal laptop
+only. After pulling on the other machine, `sspec check` lists what still needs a `sspec set`.
+See [docs/secrets.md](docs/secrets.md).
 
 ## OpenCode
 
@@ -294,7 +134,8 @@ Skills are not listed in config: `~/.agents/skills` is discovered automatically,
 
 ## Notes
 
-- Secrets: declared in `$SECRETS_SPEC`, stored in the login keychain — see [Secrets](#secrets).
+- Secrets: declared in `$SECRETS_SPEC`, stored in the keychain and Bitwarden — see
+  [docs/secrets.md](docs/secrets.md).
 - Local helper scripts: drop in `$HELPERS_HOME` (`~/.local/helpers`), auto-sourced by `source-helpers`.
 - `restow` alias re-runs stow to relink after edits.
 - Prompt: `.p10k.zsh` carries one hand-added segment, `incus`, showing which incus server the
