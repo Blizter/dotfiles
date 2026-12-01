@@ -21,6 +21,7 @@ export PATH="${ASDF_DATA_DIR:-$HOME/.asdf}/shims:${PATH}"
 export PATH="${PATH}:/Applications/Visual\ Studio\ Code.app/Contents/Resources/app/bin/code"
 export PATH="/opt/homebrew/share/google-cloud-sdk/bin:${PATH}"
 export PATH="/usr/bin:/usr/local/bin:/bin:/opt/homebrew/opt/coreutils/libexec/gnubin:${PATH}"
+export PATH="/opt/homebrew/opt/libpq@17/bin:$PATH"
 [ -d "${HOME}/.local/bin" ] && PATH="${HOME}/.local/bin:${PATH}"
 
 # Set ZDOTDIR if you want to re-home Zsh.
