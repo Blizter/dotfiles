@@ -50,7 +50,12 @@ else
     git clone --depth 1 https://github.com/mattmc3/antidote ${ZDOTDIR:-$HOME}/.antidote
   source ${ZDOTDIR:-$HOME}/.antidote/antidote.zsh
 fi
+# TYPESET_SILENT while plugins load: OMZ's lib/git.zsh leaves a global `_style` behind, and
+# the kubectx plugin's top-level `local _style` then prints "_style=no", which p10k's instant
+# prompt flags as console output.
+setopt typeset_silent
 antidote load
+unsetopt typeset_silent; unset _style
 
 load-secrets
 source-zshrcd
@@ -64,4 +69,4 @@ fpath=(${ASDF_DATA_DIR:-$HOME/.asdf}/completions $fpath)
 
 # Per-machine interactive overrides, kept out of this repo. Last word on
 # aliases, keybindings and anything else that differs between machines.
-[[ -r ${ZDOTDIR:-$HOME}/.zshrc.local ]] && source ${ZDOTDIR:-$HOME}/.zshrc.local
+if [[ -r ${ZDOTDIR:-$HOME}/.zshrc.local ]]; then source ${ZDOTDIR:-$HOME}/.zshrc.local; fi
