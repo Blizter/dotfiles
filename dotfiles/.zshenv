@@ -52,7 +52,7 @@ unset vscode_bin
 
 # libpq (psql etc.), keg-only in Homebrew.
 [ -d /opt/homebrew/opt/libpq@17/bin ] && export PATH="/opt/homebrew/opt/libpq@17/bin:${PATH}"
-export KUBECONFIG="${HOME}/.config/lab/kubeconfig:${HOME}/.kube/config"
+export KUBECONFIG="${HOME}/.kube/config:${HOME}/.config/lab/kubeconfig"
 export TALOSCONFIG="${HOME}/.config/lab/talosconfig"
 
 [ -d "${HOME}/.local/bin" ] && PATH="${HOME}/.local/bin:${PATH}"
