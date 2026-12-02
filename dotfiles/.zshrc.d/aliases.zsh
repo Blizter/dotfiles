@@ -18,3 +18,4 @@ alias restow='stow --restow --dir "$DOTFILES_DIR" --target "$HOME" dotfiles'
 alias vim="nvim"
 alias watch="watch -n 1 "
 alias zbench='for i in {1..10}; do /usr/bin/time zsh -lic exit; done'
+alias with-secrets='with-secrets '
